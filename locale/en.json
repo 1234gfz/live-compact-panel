@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Compaction panel",
+    "description": "Shows live-compact fold counts, saved tokens, current context, and recent decisions in a right-sidebar tab.",
+    "detail": "docs/DETAIL.md"
+  }
+}

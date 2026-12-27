@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "压缩面板",
+    "description": "在右侧边栏展示 live-compact 的折叠次数、省下的 token、当前上下文与最近决策。",
+    "detail": "docs/DETAIL.md"
+  }
+}

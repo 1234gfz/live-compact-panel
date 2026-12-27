@@ -1,0 +1,5 @@
+# Host half serves the read-only stats route; the `dsh.client` declaration in
+# package.json makes the web app load client.js as the browser half.
+- insert:
+    - id: live-compact-panel
+      name: '@local/live-compact-panel'
