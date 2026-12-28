@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 export const name = 'live-compact-panel';
@@ -19,6 +18,7 @@ const FALLBACK_THRESHOLDS = {
   bigGate: 650000,
   retainTokens: 8192,
   thresholdRatio: 0.8,
+  headroomTokens: 65536,
 };
 
 /// 当前路由的窗口与输出预留：1,000,000 窗口、393,216 输出上限（magpie 的 defaultMaxTokens）、65,536 预留。
@@ -26,15 +26,12 @@ const ROUTE_WINDOW = 1000000;
 const ROUTE_OUTPUT_RESERVE = 393216;
 const PRESSURE_HEADROOM = 65536;
 
-/// 压缩数据根目录：优先 DSH_HOME，其次 DSH_PROFILE_DIR 的上一级 data，
-/// 最后回退到 DSH 默认的 ~/.dsh（宿主进程不一定把这两个环境变量传进来）。
+/// 压缩数据根目录：优先 DSH_HOME，退化为 profile 目录的上一级 data。
 function resolveDataHome() {
   const fromEnv = process.env.DSH_HOME;
-  if (fromEnv && fromEnv.trim().length > 0) return fromEnv.trim();
+  if (fromEnv && fromEnv.length > 0) return fromEnv;
   const profileDir = process.env.DSH_PROFILE_DIR;
-  if (profileDir && profileDir.trim().length > 0) return path.resolve(profileDir.trim(), '..', '..');
-  const userHome = process.env.USERPROFILE || process.env.HOME || os.homedir();
-  if (userHome && userHome.length > 0) return path.join(userHome, '.dsh');
+  if (profileDir && profileDir.length > 0) return path.resolve(profileDir, '..', '..');
   return null;
 }
 
@@ -224,7 +221,9 @@ function computeThresholds(model) {
   const overrides = readPatchOverrides();
   const pick = (key) => (typeof overrides[key] === 'number' ? overrides[key] : FALLBACK_THRESHOLDS[key]);
   const ratio = pick('thresholdRatio');
-  const officialTrigger = Math.floor(Math.min(ROUTE_WINDOW * ratio, ROUTE_WINDOW - ROUTE_OUTPUT_RESERVE - PRESSURE_HEADROOM));
+  // DSH 0.4 起官方压力按整窗计算：min(W × ratio, W − headroom)，不再先扣输出预留（0.3 才是 W − O − B）。
+  const headroom = pick('headroomTokens');
+  const officialTrigger = Math.floor(Math.min(ROUTE_WINDOW * ratio, ROUTE_WINDOW - headroom));
   // 阶段折叠没有固定百分比阈值：经济路径看 λ，压力阀看 usableWindow 减刹车余量。
   const conservatism = overrides.foldConservatism ?? 'auto';
   const lambda = typeof conservatism === 'number' && conservatism > 0
@@ -241,7 +240,7 @@ function computeThresholds(model) {
   return {
     window: ROUTE_WINDOW,
     outputReserve: ROUTE_OUTPUT_RESERVE,
-    headroom: PRESSURE_HEADROOM,
+    headroom,
     thresholdRatio: ratio,
     officialTrigger,
     minTokens: pick('minTokens'),
@@ -368,5 +367,3 @@ export function apply(ctx) {
     }),
   );
 }
-
-export const __test = { resolveDataHome, collectSessionStats };
