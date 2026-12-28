@@ -23,6 +23,13 @@ window.__ModuleLoader__.load({
         officialCompaction: '官方大压缩 · 预检',
         ingressOffload: 'L1 入站归档',
         stageFold: 'L3 阶段折叠',
+        stageFoldReject: 'L3 阶段折叠 · 被拒',
+        foldRejectMap: {
+          'Insufficient net saving': '净省不足',
+          'Protected or stale range': '区间过期或受保护',
+          'fold-paused': '本轮已暂停折叠',
+          'Fold must be called alone': '必须单独调用',
+        },
         recall: '回读',
         maintenanceSkip: '跳过维护',
         foldDetail: '移除 {a} → 摘要 {b}',
@@ -96,6 +103,13 @@ window.__ModuleLoader__.load({
         officialCompaction: 'official compaction · precheck',
         ingressOffload: 'L1 ingress',
         stageFold: 'L3 stage fold',
+        stageFoldReject: 'L3 stage fold · rejected',
+        foldRejectMap: {
+          'Insufficient net saving': 'insufficient net saving',
+          'Protected or stale range': 'stale or protected range',
+          'fold-paused': 'folding paused this turn',
+          'Fold must be called alone': 'must be called alone',
+        },
         recall: 'recall',
         maintenanceSkip: 'maintenance skipped',
         foldDetail: 'removed {a} → summary {b}',
@@ -303,6 +317,10 @@ window.__ModuleLoader__.load({
       }
       if (row.kind === 'recall') {
         return { title: t('recall'), tone: 'recall', detail: row.target ? t('recallDetail').replace('{t}', row.target) : '', delta: '' };
+      }
+      if (row.phase === 'stage-fold') {
+        const why = t('foldRejectMap')[row.reason] ?? row.reason ?? '';
+        return { title: `${t('stageFoldReject')}${why ? ` · ${why}` : ''}`, tone: 'muted', detail: '', delta: '' };
       }
       if (row.phase === 'maintenance-skip') {
         return { title: `${t('maintenanceSkip')}${reason ? ` · ${reason}` : ''}`, tone: 'muted', detail: '', delta: '' };
