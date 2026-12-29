@@ -17,6 +17,10 @@ window.__ModuleLoader__.load({
         empty: '本会话还没有折叠记录。',
         cutCommitted: 'L2 小切',
         cutSkipped: 'L2 小切 · 跳过',
+        cutFailed: 'L2 小切 · 失败',
+        cutFailMap: {
+          'spine: invalid shared shadow raw pin bus': '影子归档共享总线无效',
+        },
         officialSummary: '官方大压缩',
         officialRunning: '官方大压缩 · 进行中…',
         officialDuration: '用时 {s} 秒',
@@ -59,6 +63,20 @@ window.__ModuleLoader__.load({
         settings: '打开设置',
         settingsPath: '插件页 → dsh-live-compact → 配置',
         settingsFailed: '未能自动跳转，请手动打开',
+        manualFold: '立即阶段折叠',
+        manualFoldRunning: '正在请求…',
+        manualFoldHint: '只做 L3 阶段折叠，不触发官方大压缩',
+        manualFoldBusy: '当前会话正在运行，等这一轮结束再点',
+        manualFoldQueued: '折叠请求已排队，模型开始下一回合时会处理',
+        manualFoldNotified: '已发出折叠提示（{n} 个已完成片段），模型正在执行…',
+        manualFoldEmpty: '没有可折叠的已完成内容（最近一轮仍受保护）',
+        manualFoldNotOffered: '插件没有放行这次折叠（内容太少或区间受保护）',
+        manualFoldNoState: '引擎里还没有这个会话的状态，先正常对话一轮再试',
+        manualFoldNoController: '阶段折叠控制器还没准备好，先正常对话一轮再试',
+        manualFoldPending: '已有一个折叠请求在等待执行，稍候再点',
+        manualFoldNoSessionController: '宿主没有提供会话控制接口，无法触发回合',
+        manualFoldNoSession: '没有当前会话，无法折叠',
+        manualFoldFailed: '折叠请求失败',
         scope: '当前会话',
         bandTitle: '窗口占用',
         bandStart: 'L2 小切起点',
@@ -97,6 +115,10 @@ window.__ModuleLoader__.load({
         empty: 'No folds recorded for this session yet.',
         cutCommitted: 'L2 cut',
         cutSkipped: 'L2 cut · skipped',
+        cutFailed: 'L2 cut · failed',
+        cutFailMap: {
+          'spine: invalid shared shadow raw pin bus': 'invalid shared shadow raw pin bus',
+        },
         officialSummary: 'official compaction',
         officialRunning: 'official compaction · running…',
         officialDuration: 'took {s}s',
@@ -139,6 +161,20 @@ window.__ModuleLoader__.load({
         settings: 'Open settings',
         settingsPath: 'Plugins page → dsh-live-compact → Config',
         settingsFailed: 'Could not navigate; open it manually',
+        manualFold: 'Fold now',
+        manualFoldRunning: 'Requesting…',
+        manualFoldHint: 'L3 stage fold only; never triggers official compaction',
+        manualFoldBusy: 'This session is running; try again when the turn ends',
+        manualFoldQueued: 'Fold request queued; it runs when the next turn starts',
+        manualFoldNotified: 'Fold notice sent ({n} completed blocks); the model is folding…',
+        manualFoldEmpty: 'Nothing foldable yet (the latest turn is still protected)',
+        manualFoldNotOffered: 'The plugin did not offer a fold (too little content or protected range)',
+        manualFoldNoState: 'The engine has no state for this session yet; chat once and retry',
+        manualFoldNoController: 'The stage-fold controller is not ready yet; chat once and retry',
+        manualFoldPending: 'A fold request is already pending; try again shortly',
+        manualFoldNoSessionController: 'The host exposes no session controller to start a turn',
+        manualFoldNoSession: 'No active session to fold',
+        manualFoldFailed: 'Fold request failed',
         scope: 'This session',
         bandTitle: 'Window usage',
         bandStart: 'L2 cut start',
@@ -276,6 +312,10 @@ window.__ModuleLoader__.load({
       const reason = t('reasonMap')[row.reason] ?? row.reason;
       if (row.phase === 'cut' && row.result === 'committed') {
         return { title: t('cutCommitted'), tone: 'positive', detail: '', delta: `−${formatTokens(row.saved ?? 0)}` };
+      }
+      if (row.phase === 'cut') {
+        const why = t('cutFailMap')[row.reason] ?? row.reason ?? '';
+        return { title: `${t('cutFailed')}${why ? ` · ${why}` : ''}`, tone: 'muted', detail: '', delta: '' };
       }
       if (row.phase === 'cut-skip') {
         return {
@@ -478,6 +518,9 @@ window.__ModuleLoader__.load({
       const onOpenSettings = props?.onOpenSettings;
       const [state, setState] = React.useState({ status: 'loading' });
       const [settingsHint, setSettingsHint] = React.useState(null);
+      const [foldBusy, setFoldBusy] = React.useState(false);
+      const [foldHint, setFoldHint] = React.useState(null);
+      const [tick, setTick] = React.useState(0);
       const rootRef = React.useRef(null);
       const [scrollHeight, setScrollHeight] = React.useState(null);
       const stickRef = React.useRef(true);
@@ -533,7 +576,7 @@ window.__ModuleLoader__.load({
           alive = false;
           clearInterval(timer);
         };
-      }, [sessionId]);
+      }, [sessionId, tick]);
 
       if (state.status === 'loading') {
         return h('div', { style: { padding: '16px', ...MUTED } }, t('loading'));
@@ -638,6 +681,61 @@ window.__ModuleLoader__.load({
         }, t('settings')),
         h('span', { style: { ...MUTED, fontSize: '11px' } }, settingsHint ?? t('settingsPath')));
 
+      const triggerFold = async () => {
+        if (!sessionId || foldBusy) {
+          if (!sessionId) setFoldHint(t('manualFoldNoSession'));
+          return;
+        }
+        setFoldBusy(true);
+        setFoldHint(null);
+        try {
+          const response = await fetch('/live-compact-panel/fold', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId }),
+          });
+          const result = await response.json().catch(() => null);
+          if (!result) {
+            setFoldHint(`${t('manualFoldFailed')} (${response.status})`);
+            return;
+          }
+          if (result.ok) {
+            const n = typeof result.ranges === 'number' ? result.ranges : null;
+            setFoldHint(result.code === 'notified' && n !== null
+              ? t('manualFoldNotified').replace('{n}', String(n))
+              : result.code === 'queued' ? t('manualFoldQueued') : t('manualFoldQueued'));
+            setTick((value) => value + 1);
+            return;
+          }
+          const byCode = {
+            busy: t('manualFoldBusy'),
+            empty: t('manualFoldEmpty'),
+            'not-offered': t('manualFoldNotOffered'),
+            'no-state': t('manualFoldNoState'),
+            'no-controller': t('manualFoldNoController'),
+            pending: t('manualFoldPending'),
+            'no-session-controller': t('manualFoldNoSessionController'),
+            'no-agent': t('manualFoldNoSession'),
+          };
+          setFoldHint(byCode[result.code] ?? `${t('manualFoldFailed')}: ${result.error ?? result.code ?? response.status}`);
+        } catch (error) {
+          setFoldHint(`${t('manualFoldFailed')}: ${String(error?.message ?? error)}`);
+        } finally {
+          setFoldBusy(false);
+        }
+      };
+
+      const foldBlock = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
+        h('div', { style: { ...ROW, justifyContent: 'flex-start' } },
+          h('button', {
+            type: 'button',
+            disabled: foldBusy,
+            style: { ...BUTTON, borderColor: BLUE, color: BLUE, fontWeight: 600, opacity: foldBusy ? 0.6 : 1 },
+            onClick: triggerFold,
+          }, foldBusy ? t('manualFoldRunning') : t('manualFold')),
+          h('span', { style: { ...MUTED, fontSize: '11px' } }, foldHint ?? t('manualFoldHint'))));
+
       return h('div', {
         ref: rootRef,
         onScroll: (event) => {
@@ -654,6 +752,7 @@ window.__ModuleLoader__.load({
         metricGrid,
         band,
         cards,
+        foldBlock,
         settingsBlock,
         footnote,
         h('div', { style: { ...MUTED, fontSize: '11px' } }, t('refresh')),
